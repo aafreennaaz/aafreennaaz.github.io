@@ -1457,7 +1457,6 @@
 </div>
 
 <!-- Razorpay Checkout Script -->
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <!-- EmailJS SDK -->
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script>
@@ -1582,7 +1581,6 @@
     loadRatings();
 
     // BOOKING SYSTEM + RAZORPAY
-    const RAZORPAY_KEY='rzp_live_SdMpxrq9I6XhNj';
     // Booking emails: one confirmation to the customer and one notification to Aafreen.
     // Mail is sent through the EmailJS service below; connect aafreen.sutso@gmail.com to that service so mail comes from her address.
     const BOOKING_EMAIL={serviceId:'service_phdrjfp',templateId:'template_k2ysz6k',owner:'aafreen.sutso@gmail.com',ownerName:'Aafreen Naaz'};
@@ -1655,22 +1653,37 @@
         booking.userMsg=document.getElementById('bookMsg').value.trim();
         return true;
     }
+    // Razorpay accepts payments only from the merchant account's approved website, so checkout runs on
+    // yasirgrc08-techie.github.io/pay/aafreen.html and returns here with the payment ID.
+    const PAY_RELAY='https://yasirgrc08-techie.github.io/pay/aafreen.html';
     function initiatePayment(){
         if(!validateStep3())return;
-        const options={
-            key:RAZORPAY_KEY, amount:booking.price*100, currency:'INR',
-            name:'Aafreen Naaz', description:booking.name+(booking.duration?' ('+booking.duration+' min)':'')+' — '+booking.date+' '+booking.time,
-            image:'https://aafreennaaz.github.io/profile.jpg',
-            prefill:{name:booking.userName,email:booking.userEmail,contact:booking.userPhone},
-            theme:{color:'#ec4899'},
-            handler:function(response){onPaymentSuccess(response.razorpay_payment_id);},
-            modal:{ondismiss:function(){}},
-            notes:{session:booking.name,date:booking.date,time:booking.time,customer_name:booking.userName,customer_email:booking.userEmail}
-        };
-        const rzp=new Razorpay(options);
-        rzp.on('payment.failed',function(response){alert('Payment failed: '+response.error.description+'. Please try again.');});
-        rzp.open();
+        const payload={type:booking.type,date:booking.date,time:booking.time,userName:booking.userName,userEmail:booking.userEmail,userPhone:booking.userPhone,userMsg:booking.userMsg};
+        window.location.href=PAY_RELAY+'#b='+encodeURIComponent(JSON.stringify(payload));
     }
+    function resumePaidBooking(){
+        const hash=window.location.hash;
+        if(!hash.startsWith('#paid='))return;
+        history.replaceState(null,'',window.location.pathname+window.location.search);
+        const params=new URLSearchParams(hash.slice(1));
+        const paymentId=params.get('paid')||'';
+        let returned=null;
+        try{returned=JSON.parse(params.get('b')||'null');}catch(e){}
+        if(!/^pay_[A-Za-z0-9]{6,40}$/.test(paymentId)||!returned||!returned.name)return;
+        let seen=[];
+        try{seen=JSON.parse(localStorage.getItem('afz_paid_ids')||'[]');}catch(e){}
+        if(seen.includes(paymentId))return;
+        try{localStorage.setItem('afz_paid_ids',JSON.stringify(seen.concat(paymentId).slice(-20)));}catch(e){}
+        booking={type:returned.type,name:returned.name,price:returned.price,duration:returned.duration,date:returned.date,time:returned.time,
+            userName:returned.userName,userEmail:returned.userEmail,userPhone:returned.userPhone,userMsg:returned.userMsg||'',dateRaw:'',dateDow:0};
+        document.getElementById('modalTitle').textContent='Book: '+booking.name;
+        document.getElementById('bookingModal').classList.add('active');
+        document.body.style.overflow='hidden';
+        onPaymentSuccess(paymentId);
+    }
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resumePaidBooking);
+    else setTimeout(resumePaidBooking,0);
+    window.addEventListener('hashchange',resumePaidBooking);
     function onPaymentSuccess(paymentId){
         addBookingTracker(booking.name,booking.userName,booking.userEmail,booking.userPhone,booking.price,paymentId,booking.date,booking.time);
         const successHtml=`<div class="summary-row"><span class="label">Session</span><span class="value">${booking.name}</span></div><div class="summary-row"><span class="label">Date</span><span class="value">${booking.date}</span></div><div class="summary-row"><span class="label">Time</span><span class="value">${booking.time}</span></div><div class="summary-row"><span class="label">Booked By</span><span class="value">${booking.userName}</span></div><div class="summary-row"><span class="label">Payment ID</span><span class="value" style="font-family:var(--mono);font-size:.8rem;">${paymentId}</span></div><div class="summary-row total"><span class="label">Paid</span><span class="value">₹${booking.price}</span></div>`;
